@@ -154,6 +154,12 @@ type MonthOption = {
   sortValue: number;
 };
 
+type AccountingAmountColumn = {
+  key: string;
+  label: string;
+  kind: "month" | "total" | "average";
+};
+
 const PAGE_SIZE = 1000;
 const ACCOUNTING_SUMMARY_CACHE_KEY = "wmksolve:report-cache:accounting-summary";
 const WEGMANS_EDLC_TYPE = "Wegmans' EDLC Allowance";
@@ -236,6 +242,29 @@ function formatCurrency(value: number | null | undefined) {
     style: "currency",
     currency: "USD",
   }).format(Number(value || 0));
+}
+
+function accountingAmountColumns(months: MonthOption[]): AccountingAmountColumn[] {
+  const columns: AccountingAmountColumn[] = months.map(({ key, label }) => ({
+    key, label, kind: "month",
+  }));
+  columns.push({ key: "total", label: "Total", kind: "total" });
+  // The Type column comes first, so eight amount columns precede column J.
+  columns.splice(8, 0, { key: "average", label: "Average Offer", kind: "average" });
+  return columns;
+}
+
+function accountingAmount(
+  column: AccountingAmountColumn,
+  monthlyValues: Record<string, number>,
+  total: number,
+  monthCount: number
+) {
+  if (column.kind === "average") {
+    return monthCount > 0 ? total / monthCount : 0;
+  }
+
+  return column.kind === "total" ? total : (monthlyValues[column.key] ?? 0);
 }
 
 function monthKeyFromDate(date: Date) {
@@ -1146,6 +1175,8 @@ export default function AccountingSummaryView() {
       .sort((a, b) => a.sortValue - b.sortValue);
   }, [accountingMonthOptions, appliedFromMonth, appliedToMonth]);
 
+  const amountColumns = accountingAmountColumns(filteredMonthOptions);
+
   const summary = useMemo(() => {
     const monthKeys = filteredMonthOptions.map((m) => m.key);
     const monthKeySet = new Set(monthKeys);
@@ -1636,18 +1667,16 @@ export default function AccountingSummaryView() {
                       {getAccountingFirstColumnLabel()}
                     </th>
 
-                    {filteredMonthOptions.map((m) => (
+                    {amountColumns.map((column) => (
                       <th
-                        key={m.key}
-                        className="px-4 py-3 text-right font-semibold text-slate-700"
+                        key={column.key}
+                        scope="col"
+                        title={column.kind === "average" ? "Average monthly amount across the displayed months, including zero amounts" : undefined}
+                        className="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-700"
                       >
-                        {m.label}
+                        {column.label}
                       </th>
                     ))}
-
-                    <th className="px-4 py-3 text-right font-semibold text-slate-700">
-                      Total
-                    </th>
                   </tr>
                 </thead>
 
@@ -1692,18 +1721,18 @@ export default function AccountingSummaryView() {
                             </div>
                           </td>
 
-                          {filteredMonthOptions.map((m) => (
+                          {amountColumns.map((column) => (
                             <td
-                              key={m.key}
-                              className="px-4 py-3 text-right text-slate-700"
+                              key={column.key}
+                              className={column.kind === "month"
+                                ? "px-4 py-3 text-right text-slate-700"
+                                : "px-4 py-3 text-right font-semibold text-slate-900"}
                             >
-                              {formatCurrency(row.monthlyValues[m.key] || 0)}
+                              {formatCurrency(accountingAmount(
+                                column, row.monthlyValues, row.total, summary.monthKeys.length
+                              ))}
                             </td>
                           ))}
-
-                          <td className="px-4 py-3 text-right font-semibold text-slate-900">
-                            {formatCurrency(row.total)}
-                          </td>
                         </tr>
 
                         {retailer === "all" &&
@@ -1717,20 +1746,18 @@ export default function AccountingSummaryView() {
                                 {retailerRow.label}
                               </td>
 
-                              {filteredMonthOptions.map((m) => (
+                              {amountColumns.map((column) => (
                                 <td
-                                  key={m.key}
-                                  className="px-4 py-3 text-right text-sm text-slate-600"
+                                  key={column.key}
+                                  className={column.kind === "month"
+                                    ? "px-4 py-3 text-right text-sm text-slate-600"
+                                    : "px-4 py-3 text-right text-sm font-semibold text-slate-700"}
                                 >
-                                  {formatCurrency(
-                                    retailerRow.monthlyValues[m.key] || 0
-                                  )}
+                                  {formatCurrency(accountingAmount(
+                                    column, retailerRow.monthlyValues, retailerRow.total, summary.monthKeys.length
+                                  ))}
                                 </td>
                               ))}
-
-                              <td className="px-4 py-3 text-right text-sm font-semibold text-slate-700">
-                                {formatCurrency(retailerRow.total)}
-                              </td>
                             </tr>
                           ))}
                       </React.Fragment>
@@ -1742,18 +1769,18 @@ export default function AccountingSummaryView() {
                       {getRetailerMonthlyTotalLabel(retailer)}
                     </td>
 
-                    {filteredMonthOptions.map((m) => (
+                    {amountColumns.map((column) => (
                       <td
-                        key={m.key}
-                        className="px-4 py-3 text-right font-semibold text-slate-900"
+                        key={column.key}
+                        className={column.kind === "month"
+                          ? "px-4 py-3 text-right font-semibold text-slate-900"
+                          : "px-4 py-3 text-right font-bold text-slate-900"}
                       >
-                        {formatCurrency(summary.monthlyTotals[m.key] || 0)}
+                        {formatCurrency(accountingAmount(
+                          column, summary.monthlyTotals, summary.grandTotal, summary.monthKeys.length
+                        ))}
                       </td>
                     ))}
-
-                    <td className="px-4 py-3 text-right font-bold text-slate-900">
-                      {formatCurrency(summary.grandTotal)}
-                    </td>
                   </tr>
                 </tbody>
               </table>
